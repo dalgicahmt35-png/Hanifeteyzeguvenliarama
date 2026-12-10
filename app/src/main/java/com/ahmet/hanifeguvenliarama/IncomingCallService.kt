@@ -22,10 +22,19 @@ class IncomingCallService : CallScreeningService(), TextToSpeech.OnInitListener 
     }
 
     override fun onScreenCall(callDetails: Call.Details) {
+        // Aramaya müdahale etme: zil çalmaya devam etsin, reddetme/engelleme yok.
+        respondToCall(callDetails, CallResponse.Builder().build())
+
         val handle: Uri? = callDetails.handle
         val number = handle?.schemeSpecificPart.orEmpty()
-        respondToCall(callDetails, CallResponse.Builder().build())
-        if (number.isBlank()) return
+
+        // Android bazı gizli numaralarda numarayı boş iletebilir.
+        // Böyle bir çağrı servise ulaştıysa Hanife Teyze'yi uyar.
+        if (number.isBlank()) {
+            pendingMessage = "Hanife teyzem, gizli numara arıyor. Muhtemelen dolandırıcı. Hiç açma, telefonu kapat."
+            speakIfReady()
+            return
+        }
 
         val contact = findContactName(number)
         val known = store.find(number)
@@ -37,7 +46,7 @@ class IncomingCallService : CallScreeningService(), TextToSpeech.OnInitListener 
                 "Hanife teyzem, daha önce arayan ancak rehberinde kayıtlı olmayan bir numara tekrar arıyor. Dikkatli ol."
             else -> {
                 store.rememberUnknown(number)
-                "Hanife teyzem, telefonunda kayıtlı olmayan bir numara seni arıyor. Dikkatli olmanda fayda var. Dolandırıcılık ihtimali olabilir."
+                "Hanife teyzem, telefonunda kayıtlı olmayan bir numara arıyor. Dikkatli ol. Dolandırıcılık ihtimali olabilir."
             }
         }
         pendingMessage = message
