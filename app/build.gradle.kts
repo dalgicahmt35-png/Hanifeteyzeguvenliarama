@@ -9,8 +9,8 @@ android {
         applicationId = "com.ahmet.hanifeguvenliarama"
         minSdk = 23
         targetSdk = 28
-        versionCode = 4
-        versionName = "1.3"
+        versionCode = 5
+        versionName = "1.4"
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
