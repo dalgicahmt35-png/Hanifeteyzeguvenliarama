@@ -1,6 +1,7 @@
 package com.ahmet.hanifeguvenliarama
 
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.provider.ContactsContract
@@ -15,9 +16,6 @@ class IncomingCallService : CallScreeningService() {
     }
 
     override fun onScreenCall(callDetails: Call.Details) {
-        // Allow the call immediately; speech is scheduled separately.
-        respondToCall(callDetails, CallResponse.Builder().build())
-
         val handle: Uri? = callDetails.handle
         val number = if (handle?.scheme == "tel") handle.schemeSpecificPart.orEmpty() else ""
         val message = when {
@@ -41,8 +39,21 @@ class IncomingCallService : CallScreeningService() {
             }
         }
 
-        // First announcement after 3 seconds, repeat at 10 seconds if still ringing.
-        SpeechAnnouncer.announceIncomingCall(applicationContext, message)
+        // Keep the call unchanged. A short foreground service owns the delayed speech.
+        try {
+            val serviceIntent = Intent(this, CallAnnouncementService::class.java)
+                .putExtra(CallAnnouncementService.EXTRA_MESSAGE, message)
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+                ContextCompat.startForegroundService(this, serviceIntent)
+            } else {
+                startService(serviceIntent)
+            }
+        } catch (_: Exception) {
+            // Fallback to in-process scheduling if Android/MIUI refuses the service start.
+            SpeechAnnouncer.announceIncomingCall(applicationContext, message)
+        }
+
+        respondToCall(callDetails, CallResponse.Builder().build())
     }
 
     private fun findContactName(number: String): String? {
