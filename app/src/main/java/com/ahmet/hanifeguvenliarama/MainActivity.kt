@@ -17,6 +17,7 @@ import androidx.core.content.ContextCompat
 
 class MainActivity : Activity() {
     private lateinit var status: TextView
+    private lateinit var speechStatus: TextView
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -33,7 +34,12 @@ class MainActivity : Activity() {
         status = TextView(this).apply {
             textSize = 17f
             gravity = Gravity.CENTER
-            setPadding(0, 28, 0, 28)
+            setPadding(0, 24, 0, 16)
+        }
+        speechStatus = TextView(this).apply {
+            textSize = 15f
+            gravity = Gravity.CENTER
+            setPadding(0, 8, 0, 20)
         }
         val setup = Button(this).apply {
             text = "Gerekli izinleri ve arama rolünü ayarla"
@@ -49,10 +55,16 @@ class MainActivity : Activity() {
         }
         layout.addView(title)
         layout.addView(status)
+        layout.addView(speechStatus)
         layout.addView(setup)
         layout.addView(settings)
         setContentView(layout)
         updateStatus()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (::status.isInitialized) updateStatus()
     }
 
     private fun requestSetup() {
@@ -95,6 +107,7 @@ class MainActivity : Activity() {
         val contacts = ContextCompat.checkSelfPermission(this, Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED
         val role = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q)
             getSystemService(RoleManager::class.java).isRoleHeld(RoleManager.ROLE_CALL_SCREENING) else false
-        status.text = "Rehber izni: ${if (contacts) "Verildi" else "Bekliyor"}\nArama tanıma rolü: ${if (role) "Etkin" else "Etkin değil"}\n\nTelefon: Redmi Note 8 / MIUI için hedeflenmiştir."
+        status.text = "Rehber izni: ${if (contacts) "Verildi" else "Bekliyor"}\nArama tanıma rolü: ${if (role) "Etkin" else "Etkin değil"}\n\nAramalar, uygulama kapalıyken de Android çağrı hizmetiyle algılanır."
+        speechStatus.text = "Ses durumu: ${SpeechAnnouncer.statusText(this)}\n\nÇevrimdışı kullanım için Android ayarlarından Türkçe metin okuma sesini indir.\n\nMIUI: Otomatik başlatmayı aç; pil tasarrufunu 'Kısıtlama yok' yap."
     }
 }
