@@ -1,6 +1,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.READ_CONTACTS" />
     <uses-permission android:name="android.permission.READ_PHONE_STATE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <application
         android:name=".HanifeApplication"
         android:allowBackup="false"
@@ -22,5 +23,9 @@
                 <action android:name="android.telecom.CallScreeningService" />
             </intent-filter>
         </service>
+        <service
+            android:name=".CallAnnouncementService"
+            android:exported="false"
+            android:stopWithTask="false" />
     </application>
 </manifest>
