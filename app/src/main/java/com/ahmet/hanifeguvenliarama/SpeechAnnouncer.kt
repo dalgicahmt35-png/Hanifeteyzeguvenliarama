@@ -1,0 +1,124 @@
+package com.ahmet.hanifeguvenliarama
+
+import android.content.Context
+import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
+import java.util.Locale
+
+/**
+ * One TTS engine per app process. It is intentionally NOT shut down when
+ * CallScreeningService is unbound/destroyed, so speech can finish after the
+ * five-second call-screening response has been sent.
+ */
+object SpeechAnnouncer {
+    private val lock = Any()
+    @Volatile private var engine: TextToSpeech? = null
+    @Volatile private var ready = false
+    @Volatile private var initializing = false
+    private var pendingMessage: String? = null
+    private var appContext: Context? = null
+
+    fun initialize(context: Context) {
+        synchronized(lock) {
+            if (initializing || ready) return
+            appContext = context.applicationContext
+            initializing = true
+            engine = TextToSpeech(context.applicationContext) { status ->
+                var queued: String? = null
+                synchronized(lock) {
+                    val tts = engine
+                    initializing = false
+                    if (status == TextToSpeech.SUCCESS && tts != null) {
+                        val language = tts.setLanguage(Locale("tr", "TR"))
+                        ready = language != TextToSpeech.LANG_MISSING_DATA &&
+                            language != TextToSpeech.LANG_NOT_SUPPORTED
+                        tts.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+                            override fun onStart(utteranceId: String?) {
+                                saveStatus("Konuşma başladı")
+                            }
+                            override fun onDone(utteranceId: String?) {
+                                saveStatus("Konuşma tamamlandı")
+                            }
+                            @Deprecated("Deprecated in Java")
+                            override fun onError(utteranceId: String?) {
+                                saveStatus("Seslendirme hatası")
+                            }
+                        })
+                        queued = if (ready) pendingMessage else null
+                        pendingMessage = null
+                        saveStatus(if (ready) "Türkçe ses hazır" else "Türkçe ses paketi eksik")
+                    } else {
+                        ready = false
+                        saveStatus("Metin okuma motoru başlatılamadı")
+                    }
+                }
+                if (queued != null) speak(queued!!)
+            }
+        }
+    }
+
+    fun announce(context: Context, message: String) {
+        val shouldSpeak: Boolean
+        synchronized(lock) {
+            if (appContext == null) appContext = context.applicationContext
+            if (!initializing && !ready) {
+                // Retry initialization if Android did not finish the first attempt.
+                initializing = true
+                val app = appContext!!
+                engine = TextToSpeech(app) { status ->
+                    var queued: String? = null
+                    synchronized(lock) {
+                        val tts = engine
+                        initializing = false
+                        if (status == TextToSpeech.SUCCESS && tts != null) {
+                            val language = tts.setLanguage(Locale("tr", "TR"))
+                            ready = language != TextToSpeech.LANG_MISSING_DATA &&
+                                language != TextToSpeech.LANG_NOT_SUPPORTED
+                            queued = if (ready) pendingMessage else null
+                            pendingMessage = null
+                            saveStatus(if (ready) "Türkçe ses hazır" else "Türkçe ses paketi eksik")
+                        } else saveStatus("Metin okuma motoru başlatılamadı")
+                    }
+                    if (queued != null) speak(queued!!)
+                }
+            }
+            shouldSpeak = ready
+            if (!shouldSpeak) {
+                pendingMessage = message
+                saveMessage(message)
+                saveStatus(if (initializing) "Ses motoru hazırlanıyor" else "Ses motoru hazır değil")
+            }
+        }
+        if (shouldSpeak) speak(message)
+    }
+
+    private fun speak(message: String) {
+        val tts = engine
+        if (tts == null || !ready) {
+            synchronized(lock) { pendingMessage = message }
+            return
+        }
+        saveMessage(message)
+        val result = tts.speak(message, TextToSpeech.QUEUE_FLUSH, null, "hanife_call_${System.currentTimeMillis()}")
+        saveStatus(if (result == TextToSpeech.ERROR) "Seslendirme başlatılamadı" else "Seslendirme gönderildi")
+    }
+
+    private fun saveMessage(message: String) {
+        appContext?.getSharedPreferences("hanife_call_status", Context.MODE_PRIVATE)
+            ?.edit()?.putString("last_message", message)
+            ?.putLong("last_time", System.currentTimeMillis())?.apply()
+    }
+
+    private fun saveStatus(status: String) {
+        appContext?.getSharedPreferences("hanife_call_status", Context.MODE_PRIVATE)
+            ?.edit()?.putString("tts_status", status)?.apply()
+    }
+
+    fun statusText(context: Context): String {
+        val prefs = context.getSharedPreferences("hanife_call_status", Context.MODE_PRIVATE)
+        val message = prefs.getString("last_message", null)
+        val status = prefs.getString("tts_status", "Henüz arama algılanmadı")
+        return if (message == null) status ?: "Henüz arama algılanmadı"
+        else "${status ?: ""}\nSon duyuru: $message"
+    }
+}
