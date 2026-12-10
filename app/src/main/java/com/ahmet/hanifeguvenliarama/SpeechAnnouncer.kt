@@ -1,17 +1,21 @@
 package com.ahmet.hanifeguvenliarama
 
 import android.content.Context
+import android.os.Handler
+import android.os.Looper
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
+import android.telephony.TelephonyManager
 import java.util.Locale
 
 /**
- * One TTS engine per app process. It is intentionally NOT shut down when
- * CallScreeningService is unbound/destroyed, so speech can finish after the
- * five-second call-screening response has been sent.
+ * Process-wide TTS engine. Incoming-call announcements are delayed to reduce
+ * collisions with the ringtone and are repeated only while the phone is ringing.
  */
 object SpeechAnnouncer {
     private val lock = Any()
+    private val handler = Handler(Looper.getMainLooper())
+    private val scheduledAnnouncements = mutableListOf<Runnable>()
     @Volatile private var engine: TextToSpeech? = null
     @Volatile private var ready = false
     @Volatile private var initializing = false
@@ -33,16 +37,10 @@ object SpeechAnnouncer {
                         ready = language != TextToSpeech.LANG_MISSING_DATA &&
                             language != TextToSpeech.LANG_NOT_SUPPORTED
                         tts.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
-                            override fun onStart(utteranceId: String?) {
-                                saveStatus("Konuşma başladı")
-                            }
-                            override fun onDone(utteranceId: String?) {
-                                saveStatus("Konuşma tamamlandı")
-                            }
+                            override fun onStart(utteranceId: String?) { saveStatus("Konuşma başladı") }
+                            override fun onDone(utteranceId: String?) { saveStatus("Konuşma tamamlandı") }
                             @Deprecated("Deprecated in Java")
-                            override fun onError(utteranceId: String?) {
-                                saveStatus("Seslendirme hatası")
-                            }
+                            override fun onError(utteranceId: String?) { saveStatus("Seslendirme hatası") }
                         })
                         queued = if (ready) pendingMessage else null
                         pendingMessage = null
@@ -57,12 +55,51 @@ object SpeechAnnouncer {
         }
     }
 
+    fun announceIncomingCall(context: Context, message: String) {
+        val app = context.applicationContext
+        synchronized(lock) {
+            scheduledAnnouncements.forEach { handler.removeCallbacks(it) }
+            scheduledAnnouncements.clear()
+
+            val first = Runnable {
+                if (isStillRinging(app)) {
+                    saveStatus("3. saniye anonsu")
+                    announce(app, message)
+                } else {
+                    saveStatus("Arama cevaplandı veya sona erdi; ilk anons atlandı")
+                }
+            }
+            val second = Runnable {
+                if (isStillRinging(app)) {
+                    saveStatus("10. saniye tekrar anonsu")
+                    announce(app, message)
+                } else {
+                    saveStatus("Arama devam etmediği için tekrar anons yapılmadı")
+                }
+            }
+            scheduledAnnouncements.add(first)
+            scheduledAnnouncements.add(second)
+            handler.postDelayed(first, 3_000L)
+            handler.postDelayed(second, 10_000L)
+        }
+    }
+
+    private fun isStillRinging(context: Context): Boolean {
+        return try {
+            val telephony = context.getSystemService(Context.TELEPHONY_SERVICE) as TelephonyManager
+            telephony.callState == TelephonyManager.CALL_STATE_RINGING
+        } catch (_: SecurityException) {
+            false
+        } catch (_: Exception) {
+            false
+        }
+    }
+
     fun announce(context: Context, message: String) {
         val shouldSpeak: Boolean
         synchronized(lock) {
             if (appContext == null) appContext = context.applicationContext
             if (!initializing && !ready) {
-                // Retry initialization if Android did not finish the first attempt.
                 initializing = true
                 val app = appContext!!
                 engine = TextToSpeech(app) { status ->
