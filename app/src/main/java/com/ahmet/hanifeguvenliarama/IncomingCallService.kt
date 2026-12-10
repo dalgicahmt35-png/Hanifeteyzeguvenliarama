@@ -9,19 +9,17 @@ import android.telecom.CallScreeningService
 import androidx.core.content.ContextCompat
 
 class IncomingCallService : CallScreeningService() {
-
     override fun onCreate() {
         super.onCreate()
         SpeechAnnouncer.initialize(applicationContext)
     }
 
     override fun onScreenCall(callDetails: Call.Details) {
-        // Respond promptly and always allow the call. Never reject or silence it.
+        // Allow the call immediately; speech is scheduled separately.
         respondToCall(callDetails, CallResponse.Builder().build())
 
         val handle: Uri? = callDetails.handle
         val number = if (handle?.scheme == "tel") handle.schemeSpecificPart.orEmpty() else ""
-
         val message = when {
             number.isBlank() ->
                 "Hanife teyzem, gizli numara arıyor. Muhtemelen dolandırıcı. Hiç açma, telefonu kapat."
@@ -43,7 +41,8 @@ class IncomingCallService : CallScreeningService() {
             }
         }
 
-        SpeechAnnouncer.announce(applicationContext, message)
+        // First announcement after 3 seconds, repeat at 10 seconds if still ringing.
+        SpeechAnnouncer.announceIncomingCall(applicationContext, message)
     }
 
     private fun findContactName(number: String): String? {
