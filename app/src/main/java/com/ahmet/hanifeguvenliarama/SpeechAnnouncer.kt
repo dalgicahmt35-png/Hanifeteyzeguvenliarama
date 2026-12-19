@@ -20,7 +20,6 @@ object SpeechAnnouncer {
     @Volatile private var ready = false
     @Volatile private var initializing = false
     private var pendingMessage: String? = null
-    private var callAnnouncementStartedAt: Long = 0L
     private var appContext: Context? = null
 
     fun initialize(context: Context) {
@@ -66,7 +65,6 @@ object SpeechAnnouncer {
             // İlk anons 3. saniyede; devam eden aramalarda 7 saniyede bir tekrarlanır:
             // 3, 10, 17, 24... Arama cevaplanır veya biterse döngü durur.
             val startedAt = System.currentTimeMillis()
-            callAnnouncementStartedAt = startedAt
             val repeatAnnouncement = object : Runnable {
                 override fun run() {
                     if (isStillRinging(app)) {
