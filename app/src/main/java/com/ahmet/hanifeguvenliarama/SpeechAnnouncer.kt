@@ -84,6 +84,8 @@ object SpeechAnnouncer {
         }
     }
 
+    fun isCallRinging(context: Context): Boolean = isStillRinging(context)
+
     private fun isStillRinging(context: Context): Boolean {
         return try {
             val telephony = context.getSystemService(Context.TELEPHONY_SERVICE) as TelephonyManager
