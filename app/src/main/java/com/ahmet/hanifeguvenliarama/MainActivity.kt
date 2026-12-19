@@ -5,11 +5,15 @@ import android.app.Activity
 import android.app.role.RoleManager
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import android.view.Gravity
+import android.view.View
 import android.widget.Button
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
@@ -20,41 +24,57 @@ class MainActivity : Activity() {
     private lateinit var status: TextView
     private lateinit var speechStatus: TextView
 
+    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val layout = LinearLayout(this).apply {
+
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            setPadding(dp(20), dp(22), dp(20), dp(16))
+            setBackgroundColor(Color.rgb(248, 250, 253))
+        }
+
+        val title = TextView(this).apply {
+            text = "Hanife Teyze"
+            textSize = 26f
+            setTextColor(Color.rgb(35, 48, 65))
+            gravity = Gravity.CENTER
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+        }
+        val subtitle = TextView(this).apply {
+            text = "Sesli asistanın"
+            textSize = 14f
+            setTextColor(Color.rgb(100, 112, 128))
+            gravity = Gravity.CENTER
+        }
+
+        val heroArea = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
-            setPadding(32, 40, 32, 40)
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1.0f
+            )
         }
-        val title = TextView(this).apply {
-            text = "Hanife Teyze Güvenli Arama"
-            textSize = 25f
-            gravity = Gravity.CENTER
-        }
-        status = TextView(this).apply {
-            textSize = 17f
-            gravity = Gravity.CENTER
-            setPadding(0, 24, 0, 16)
-        }
-        speechStatus = TextView(this).apply {
-            textSize = 15f
-            gravity = Gravity.CENTER
-            setPadding(0, 8, 0, 20)
-        }
-        val setup = Button(this).apply {
-            text = "Gerekli izinleri ve arama rolünü ayarla"
-            setOnClickListener { requestSetup() }
-        }
-        val notificationAccess = Button(this).apply {
-            text = "Bildirim okuma iznini aç"
-            setOnClickListener {
-                startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
-            }
-        }
-        val readScreen = Button(this).apply {
+
+        val readScreen = TextView(this).apply {
             text = "Ekranı Anlat"
             textSize = 19f
+            setTextColor(Color.WHITE)
+            gravity = Gravity.CENTER
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+            compoundDrawablePadding = dp(8)
+            setCompoundDrawablesWithIntrinsicBounds(0, R.drawable.ic_speaker_white, 0, 0)
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(Color.rgb(220, 45, 55))
+                setStroke(dp(4), Color.rgb(247, 185, 188))
+            }
+            elevation = dp(8).toFloat()
+            isClickable = true
+            isFocusable = true
+            contentDescription = "Ekranı Anlat. Bildirimleri sesli oku."
             setOnClickListener {
                 if (!NotificationReaderService.isEnabled(this@MainActivity)) {
                     Toast.makeText(this@MainActivity, "Önce bildirim okuma iznini açmalısınız.", Toast.LENGTH_LONG).show()
@@ -72,24 +92,85 @@ class MainActivity : Activity() {
                 }
             }
         }
-        val settings = Button(this).apply {
-            text = "Uygulama ayarları"
-            setOnClickListener {
-                startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
-                    data = android.net.Uri.parse("package:$packageName")
-                })
-            }
+        readScreen.layoutParams = LinearLayout.LayoutParams(dp(224), dp(224)).apply {
+            gravity = Gravity.CENTER
         }
-        layout.addView(title)
-        layout.addView(status)
-        layout.addView(speechStatus)
-        layout.addView(setup)
-        layout.addView(notificationAccess)
-        layout.addView(readScreen)
-        layout.addView(settings)
-        setContentView(layout)
+
+        heroArea.addView(readScreen)
+        val hint = TextView(this).apply {
+            text = "Dokun ve telefondaki bildirimleri dinle"
+            textSize = 14f
+            setTextColor(Color.rgb(105, 115, 128))
+            gravity = Gravity.CENTER
+            setPadding(0, dp(18), 0, 0)
+        }
+        heroArea.addView(hint)
+
+        val permissionTitle = TextView(this).apply {
+            text = "İZİNLER VE AYARLAR"
+            textSize = 13f
+            setTextColor(Color.rgb(92, 105, 122))
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+            gravity = Gravity.START
+            setPadding(dp(2), dp(10), 0, dp(8))
+        }
+
+        status = TextView(this).apply {
+            textSize = 13f
+            setTextColor(Color.rgb(55, 67, 82))
+            setPadding(dp(12), dp(8), dp(12), dp(8))
+            background = rounded(Color.WHITE, dp(12))
+        }
+        speechStatus = TextView(this).apply {
+            textSize = 12f
+            setTextColor(Color.rgb(100, 112, 128))
+            setPadding(dp(12), dp(5), dp(12), dp(8))
+        }
+
+        val setup = blueButton("Arama ve rehber izinleri") {
+            requestSetup()
+        }
+        val notificationAccess = blueButton("Bildirim okuma izni") {
+            startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+        }
+        val settings = blueButton("Uygulama ayarları") {
+            startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                data = android.net.Uri.parse("package:$packageName")
+            })
+        }
+
+        root.addView(title)
+        root.addView(subtitle)
+        root.addView(heroArea)
+        root.addView(permissionTitle)
+        root.addView(status)
+        root.addView(speechStatus)
+        root.addView(setup)
+        root.addView(notificationAccess)
+        root.addView(settings)
+        setContentView(root)
         updateStatus()
     }
+
+    private fun rounded(color: Int, radius: Int): GradientDrawable =
+        GradientDrawable().apply {
+            setColor(color)
+            cornerRadius = radius.toFloat()
+        }
+
+    private fun blueButton(label: String, action: () -> Unit): Button =
+        Button(this).apply {
+            text = label
+            isAllCaps = false
+            textSize = 14f
+            setTextColor(Color.WHITE)
+            background = rounded(Color.rgb(35, 112, 210), dp(12))
+            elevation = dp(2).toFloat()
+            setOnClickListener { action() }
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(48)
+            ).apply { topMargin = dp(5) }
+        }
 
     override fun onResume() {
         super.onResume()
@@ -137,7 +218,7 @@ class MainActivity : Activity() {
         val role = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q)
             getSystemService(RoleManager::class.java).isRoleHeld(RoleManager.ROLE_CALL_SCREENING) else false
         val notifications = NotificationReaderService.isEnabled(this)
-        status.text = "Rehber izni: ${if (contacts) "Verildi" else "Bekliyor"}\nArama tanıma rolü: ${if (role) "Etkin" else "Etkin değil"}\nBildirim erişimi: ${if (notifications) "Verildi" else "Bekliyor"}\n\nAramalar, uygulama kapalıyken de Android çağrı hizmetiyle algılanır."
-        speechStatus.text = "Ses durumu: ${SpeechAnnouncer.statusText(this)}\n\nÇevrimdışı kullanım için Android ayarlarından Türkçe metin okuma sesini indir.\n\nMIUI: Otomatik başlatmayı aç; pil tasarrufunu 'Kısıtlama yok' yap."
+        status.text = "Rehber: ${if (contacts) "Açık" else "İzin bekliyor"}   •   Arama: ${if (role) "Açık" else "İzin bekliyor"}\nBildirim: ${if (notifications) "Açık" else "İzin bekliyor"}"
+        speechStatus.text = "Ses: ${SpeechAnnouncer.statusText(this)}  •  MIUI'de otomatik başlatmayı açıp pil kısıtlamasını kaldırın."
     }
 }
