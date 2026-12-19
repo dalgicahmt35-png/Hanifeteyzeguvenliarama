@@ -109,10 +109,10 @@ class NotificationReaderService : NotificationListenerService() {
             val service = instance ?: return false
             val messages = try {
                 service.activeNotifications?.mapNotNull { sbn ->
-                    val text = service.notificationText(context, sbn) ?: return@mapNotNull null
-                    // Message notifications already announced automatically are excluded here.
-                    // All other active notifications are read only in this user-requested snapshot.
-                    if (markAsRead(sbn.key)) text else null
+                    // Manual reading is a fresh snapshot on every button press.
+                    // Do not use the automatic-announcement dedupe here: a notification
+                    // that remains visible must be readable again on the next press.
+                    service.notificationText(context, sbn)
                 }?.distinct().orEmpty()
             } catch (e: Exception) {
                 Log.w("HanifeNotifications", "Bildirimler okunamadı", e)
