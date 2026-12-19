@@ -23,19 +23,12 @@ class NotificationReaderService : NotificationListenerService() {
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification) {
-        // Do not automatically narrate ordinary app notifications or promotions.
-        if (isIgnoredNotification(sbn)) return
-        if (!isMessageNotification(sbn)) return
-        val text = notificationText(this, sbn) ?: return
-        if (!markAsRead(sbn.key)) return
-        // A message notification is queued once; call announcements retain priority.
-        SpeechAnnouncer.enqueueNotifications(this, listOf(text))
+        // Deliberately do not speak or queue notifications as they arrive.
+        // The user chooses when to hear the current notification-shade snapshot
+        // by pressing "Ekranı Anlat".
     }
 
     override fun onNotificationRemoved(sbn: StatusBarNotification) {
-        synchronized(recentKeys) {
-            recentKeys.remove(sbn.key)
-        }
         super.onNotificationRemoved(sbn)
     }
 
@@ -109,22 +102,7 @@ class NotificationReaderService : NotificationListenerService() {
 
     companion object {
         @Volatile private var instance: NotificationReaderService? = null
-        private val recentKeys = linkedSetOf<String>()
         @Volatile private var manualReadInProgress = false
-        private const val MAX_REMEMBERED_KEYS = 300
-
-        private fun markAsRead(key: String): Boolean = synchronized(recentKeys) {
-            if (!recentKeys.add(key)) return@synchronized false
-            // Keep a bounded history without clearing all keys at once (which caused repeats).
-            while (recentKeys.size > MAX_REMEMBERED_KEYS) {
-                val oldest = recentKeys.iterator()
-                if (oldest.hasNext()) {
-                    oldest.next()
-                    oldest.remove()
-                } else break
-            }
-            true
-        }
 
         fun isEnabled(context: Context): Boolean {
             val enabled = android.provider.Settings.Secure.getString(
@@ -139,12 +117,12 @@ class NotificationReaderService : NotificationListenerService() {
             val service = instance ?: return false
             // Ignore extra taps while this finite read is in progress. They must not
             // enqueue the same active notifications a second time or replace its callback.
-            synchronized(recentKeys) {
+            synchronized(this) {
                 if (manualReadInProgress) return true
                 manualReadInProgress = true
             }
             val finishOnce = {
-                synchronized(recentKeys) { manualReadInProgress = false }
+                synchronized(this) { manualReadInProgress = false }
                 onFinished()
             }
             val messages = try {
