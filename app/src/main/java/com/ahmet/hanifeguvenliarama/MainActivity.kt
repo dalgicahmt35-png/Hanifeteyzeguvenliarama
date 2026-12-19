@@ -12,6 +12,7 @@ import android.view.Gravity
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
+import android.widget.Toast
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 
@@ -45,6 +46,32 @@ class MainActivity : Activity() {
             text = "Gerekli izinleri ve arama rolünü ayarla"
             setOnClickListener { requestSetup() }
         }
+        val notificationAccess = Button(this).apply {
+            text = "Bildirim okuma iznini aç"
+            setOnClickListener {
+                startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+            }
+        }
+        val readScreen = Button(this).apply {
+            text = "Ekranı Anlat"
+            textSize = 19f
+            setOnClickListener {
+                if (!NotificationReaderService.isEnabled(this@MainActivity)) {
+                    Toast.makeText(this@MainActivity, "Önce bildirim okuma iznini açmalısınız.", Toast.LENGTH_LONG).show()
+                    startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+                    return@setOnClickListener
+                }
+                val accepted = NotificationReaderService.readCurrent(this@MainActivity) {
+                    runOnUiThread {
+                        Toast.makeText(this@MainActivity, "Bildirimlerin okunması tamamlandı.", Toast.LENGTH_SHORT).show()
+                        moveTaskToBack(true)
+                    }
+                }
+                if (!accepted) {
+                    Toast.makeText(this@MainActivity, "Bildirim servisi henüz hazır değil. İzni açtıktan sonra uygulamayı tekrar açın.", Toast.LENGTH_LONG).show()
+                }
+            }
+        }
         val settings = Button(this).apply {
             text = "Uygulama ayarları"
             setOnClickListener {
@@ -57,6 +84,8 @@ class MainActivity : Activity() {
         layout.addView(status)
         layout.addView(speechStatus)
         layout.addView(setup)
+        layout.addView(notificationAccess)
+        layout.addView(readScreen)
         layout.addView(settings)
         setContentView(layout)
         updateStatus()
@@ -107,7 +136,8 @@ class MainActivity : Activity() {
         val contacts = ContextCompat.checkSelfPermission(this, Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED
         val role = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q)
             getSystemService(RoleManager::class.java).isRoleHeld(RoleManager.ROLE_CALL_SCREENING) else false
-        status.text = "Rehber izni: ${if (contacts) "Verildi" else "Bekliyor"}\nArama tanıma rolü: ${if (role) "Etkin" else "Etkin değil"}\n\nAramalar, uygulama kapalıyken de Android çağrı hizmetiyle algılanır."
+        val notifications = NotificationReaderService.isEnabled(this)
+        status.text = "Rehber izni: ${if (contacts) "Verildi" else "Bekliyor"}\nArama tanıma rolü: ${if (role) "Etkin" else "Etkin değil"}\nBildirim erişimi: ${if (notifications) "Verildi" else "Bekliyor"}\n\nAramalar, uygulama kapalıyken de Android çağrı hizmetiyle algılanır."
         speechStatus.text = "Ses durumu: ${SpeechAnnouncer.statusText(this)}\n\nÇevrimdışı kullanım için Android ayarlarından Türkçe metin okuma sesini indir.\n\nMIUI: Otomatik başlatmayı aç; pil tasarrufunu 'Kısıtlama yok' yap."
     }
 }
