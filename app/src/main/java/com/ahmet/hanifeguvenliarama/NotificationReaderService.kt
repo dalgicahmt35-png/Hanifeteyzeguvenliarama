@@ -8,8 +8,8 @@ import android.service.notification.StatusBarNotification
 import android.util.Log
 
 /**
- * Reads notification text explicitly made available by Android's notification listener.
- * Each notification key is announced at most once while it remains active.
+ * Incoming message notifications are announced automatically once.
+ * Other notifications are read only when the user presses "Ekranı Anlat".
  */
 class NotificationReaderService : NotificationListenerService() {
     override fun onListenerConnected() {
@@ -23,8 +23,11 @@ class NotificationReaderService : NotificationListenerService() {
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification) {
+        // Do not automatically narrate ordinary app notifications or promotions.
+        if (!isMessageNotification(sbn)) return
         val text = notificationText(this, sbn) ?: return
         if (!markAsRead(sbn.key)) return
+        // A message notification is queued once; call announcements retain priority.
         SpeechAnnouncer.enqueueNotifications(this, listOf(text))
     }
 
@@ -33,6 +36,18 @@ class NotificationReaderService : NotificationListenerService() {
             recentKeys.remove(sbn.key)
         }
         super.onNotificationRemoved(sbn)
+    }
+
+    private fun isMessageNotification(sbn: StatusBarNotification): Boolean {
+        val notification = sbn.notification ?: return false
+        if (notification.category == Notification.CATEGORY_MESSAGE) return true
+        val extras = notification.extras ?: return false
+        // MessagingStyle notifications expose message objects in EXTRA_MESSAGES.
+        return try {
+            !extras.getParcelableArray(Notification.EXTRA_MESSAGES).isNullOrEmpty()
+        } catch (_: Exception) {
+            false
+        }
     }
 
     private fun notificationText(context: Context, sbn: StatusBarNotification): String? {
@@ -74,7 +89,7 @@ class NotificationReaderService : NotificationListenerService() {
             while (recentKeys.size > MAX_REMEMBERED_KEYS) {
                 val oldest = recentKeys.iterator()
                 if (oldest.hasNext()) {
-                    val keyToRemove = oldest.next()
+                    oldest.next()
                     oldest.remove()
                 } else break
             }
@@ -95,8 +110,8 @@ class NotificationReaderService : NotificationListenerService() {
             val messages = try {
                 service.activeNotifications?.mapNotNull { sbn ->
                     val text = service.notificationText(context, sbn) ?: return@mapNotNull null
-                    // Mark snapshot notifications as handled before speaking. If Android posts
-                    // an update while this one-shot batch is being read, it won't be queued again.
+                    // Message notifications already announced automatically are excluded here.
+                    // All other active notifications are read only in this user-requested snapshot.
                     if (markAsRead(sbn.key)) text else null
                 }?.distinct().orEmpty()
             } catch (e: Exception) {
