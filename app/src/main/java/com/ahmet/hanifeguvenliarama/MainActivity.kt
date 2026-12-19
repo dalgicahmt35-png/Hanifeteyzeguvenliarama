@@ -106,6 +106,27 @@ class MainActivity : Activity() {
         }
         heroArea.addView(hint)
 
+        val stopReading = Button(this).apply {
+            text = "Ekranı Anlatmayı Kes"
+            isAllCaps = false
+            textSize = 14f
+            setTextColor(Color.WHITE)
+            background = rounded(Color.rgb(85, 96, 110), dp(12))
+            elevation = dp(2).toFloat()
+            setPadding(dp(18), 0, dp(18), 0)
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, dp(48)
+            ).apply {
+                gravity = Gravity.CENTER
+                topMargin = dp(14)
+            }
+            setOnClickListener {
+                SpeechAnnouncer.stopNotifications()
+                Toast.makeText(this@MainActivity, "Bildirimlerin okunması durduruldu.", Toast.LENGTH_SHORT).show()
+            }
+        }
+        heroArea.addView(stopReading)
+
         val permissionTitle = TextView(this).apply {
             text = "İZİNLER VE AYARLAR"
             textSize = 13f
