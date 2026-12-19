@@ -158,6 +158,19 @@ object SpeechAnnouncer {
         }
     }
 
+    /** Stops notification narration without cancelling incoming-call announcements. */
+    fun stopNotifications() {
+        synchronized(lock) {
+            notificationQueue.clear()
+            batchFinished = null
+            val context = appContext
+            if (notificationSpeaking && context != null && !isCallRinging(context)) {
+                notificationSpeaking = false
+                engine?.stop()
+            }
+            saveStatus("Bildirimleri sesli okuma kullanıcı tarafından durduruldu")
+        }
+    }
     fun announce(context: Context, message: String) {
         val shouldSpeak: Boolean
         synchronized(lock) {
