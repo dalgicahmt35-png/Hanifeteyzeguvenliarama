@@ -33,8 +33,14 @@ object SpeechAnnouncer {
                     val tts = engine
                     initializing = false
                     if (status == TextToSpeech.SUCCESS && tts != null) {
-                        val language = tts.setLanguage(Locale("tr", "TR"))
-                        ready = language != TextToSpeech.LANG_MISSING_DATA && language != TextToSpeech.LANG_NOT_SUPPORTED
+                        // Select only an installed offline Turkish voice. Never fall back
+                        // to a network-dependent voice for notification/call narration.
+                        val offlineTurkish = tts.voices
+                            ?.filter { it.locale.language == "tr" && !it.isNetworkConnectionRequired }
+                            ?.sortedByDescending { it.locale.country == "TR" }
+                            ?.firstOrNull()
+                        ready = offlineTurkish != null
+                        if (offlineTurkish != null) tts.voice = offlineTurkish
                         tts.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                             override fun onStart(utteranceId: String?) { saveStatus("Konuşma başladı") }
                             override fun onDone(utteranceId: String?) {
@@ -67,7 +73,7 @@ object SpeechAnnouncer {
                         })
                         queued = if (ready) pendingMessage else null
                         pendingMessage = null
-                        saveStatus(if (ready) "Türkçe ses hazır" else "Türkçe ses paketi eksik")
+                        saveStatus(if (ready) "Çevrimdışı Türkçe ses hazır" else "Çevrimdışı Türkçe ses paketi yüklü değil. Android metin okuma ayarlarından Türkçe çevrimdışı ses yükleyin.")
                     } else {
                         ready = false
                         saveStatus("Metin okuma motoru başlatılamadı")
@@ -184,11 +190,15 @@ object SpeechAnnouncer {
                         val tts = engine
                         initializing = false
                         if (status == TextToSpeech.SUCCESS && tts != null) {
-                            val language = tts.setLanguage(Locale("tr", "TR"))
-                            ready = language != TextToSpeech.LANG_MISSING_DATA && language != TextToSpeech.LANG_NOT_SUPPORTED
+                            val offlineTurkish = tts.voices
+                                ?.filter { it.locale.language == "tr" && !it.isNetworkConnectionRequired }
+                                ?.sortedByDescending { it.locale.country == "TR" }
+                                ?.firstOrNull()
+                            ready = offlineTurkish != null
+                            if (offlineTurkish != null) tts.voice = offlineTurkish
                             queued = if (ready) pendingMessage else null
                             pendingMessage = null
-                            saveStatus(if (ready) "Türkçe ses hazır" else "Türkçe ses paketi eksik")
+                            saveStatus(if (ready) "Çevrimdışı Türkçe ses hazır" else "Çevrimdışı Türkçe ses paketi yüklü değil. Android metin okuma ayarlarından Türkçe çevrimdışı ses yükleyin.")
                         } else saveStatus("Metin okuma motoru başlatılamadı")
                     }
                     if (queued != null) speak(queued!!)
