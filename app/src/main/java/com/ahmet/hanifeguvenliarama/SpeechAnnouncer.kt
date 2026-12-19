@@ -20,6 +20,7 @@ object SpeechAnnouncer {
     @Volatile private var ready = false
     @Volatile private var initializing = false
     private var pendingMessage: String? = null
+    private var callAnnouncementStartedAt: Long = 0L
     private var appContext: Context? = null
 
     fun initialize(context: Context) {
@@ -58,29 +59,28 @@ object SpeechAnnouncer {
     fun announceIncomingCall(context: Context, message: String) {
         val app = context.applicationContext
         synchronized(lock) {
+            // Önceki aramadan kalmış tekrarları iptal et.
             scheduledAnnouncements.forEach { handler.removeCallbacks(it) }
             scheduledAnnouncements.clear()
 
-            val first = Runnable {
+            // İlk anons 3. saniyede; devam eden aramalarda 7 saniyede bir tekrarlanır:
+            // 3, 10, 17, 24... Arama cevaplanır veya biterse döngü durur.
+            lateinit var repeatAnnouncement: Runnable
+            repeatAnnouncement = Runnable {
                 if (isStillRinging(app)) {
-                    saveStatus("3. saniye anonsu")
+                    val elapsedSeconds = ((System.currentTimeMillis() - callAnnouncementStartedAt) / 1_000L)
+                    saveStatus("$elapsedSeconds. saniye arama anonsu")
                     announce(app, message)
+                    handler.postDelayed(repeatAnnouncement, 7_000L)
                 } else {
-                    saveStatus("Arama cevaplandı veya sona erdi; ilk anons atlandı")
+                    handler.removeCallbacks(repeatAnnouncement)
+                    scheduledAnnouncements.remove(repeatAnnouncement)
+                    saveStatus("Arama cevaplandı veya sona erdi; tekrar anonslar durduruldu")
                 }
             }
-            val second = Runnable {
-                if (isStillRinging(app)) {
-                    saveStatus("10. saniye tekrar anonsu")
-                    announce(app, message)
-                } else {
-                    saveStatus("Arama devam etmediği için tekrar anons yapılmadı")
-                }
-            }
-            scheduledAnnouncements.add(first)
-            scheduledAnnouncements.add(second)
-            handler.postDelayed(first, 3_000L)
-            handler.postDelayed(second, 10_000L)
+            callAnnouncementStartedAt = System.currentTimeMillis()
+            scheduledAnnouncements.add(repeatAnnouncement)
+            handler.postDelayed(repeatAnnouncement, 3_000L)
         }
     }
 
