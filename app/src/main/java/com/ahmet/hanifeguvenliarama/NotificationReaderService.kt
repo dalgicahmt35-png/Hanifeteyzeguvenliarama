@@ -24,6 +24,7 @@ class NotificationReaderService : NotificationListenerService() {
 
     override fun onNotificationPosted(sbn: StatusBarNotification) {
         // Do not automatically narrate ordinary app notifications or promotions.
+        if (isIgnoredNotification(sbn)) return
         if (!isMessageNotification(sbn)) return
         val text = notificationText(this, sbn) ?: return
         if (!markAsRead(sbn.key)) return
@@ -36,6 +37,22 @@ class NotificationReaderService : NotificationListenerService() {
             recentKeys.remove(sbn.key)
         }
         super.onNotificationRemoved(sbn)
+    }
+
+    /**
+     * Exclude routine Xiaomi Security Center security/cleaning status notifications
+     * from both automatic and manual screen reading.
+     */
+    private fun isIgnoredNotification(sbn: StatusBarNotification): Boolean {
+        if (sbn.packageName == "com.miui.securitycenter") return true
+
+        val extras = sbn.notification?.extras ?: return false
+        val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty()
+        val text = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString().orEmpty()
+        val bigText = extras.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString().orEmpty()
+        val combined = (title + " " + text + " " + bigText).lowercase()
+        return combined.contains("güvenlik ve temizlik") ||
+            combined.contains("guvenlik ve temizlik")
     }
 
     private fun isMessageNotification(sbn: StatusBarNotification): Boolean {
@@ -109,6 +126,7 @@ class NotificationReaderService : NotificationListenerService() {
             val service = instance ?: return false
             val messages = try {
                 service.activeNotifications?.mapNotNull { sbn ->
+                    if (service.isIgnoredNotification(sbn)) return@mapNotNull null
                     // Manual reading is a fresh snapshot on every button press.
                     // Do not use the automatic-announcement dedupe here: a notification
                     // that remains visible must be readable again on the next press.
