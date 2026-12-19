@@ -34,13 +34,29 @@ class CallAnnouncementService : Service() {
         SpeechAnnouncer.initialize(applicationContext)
     }
 
+    private val callStateMonitor = object : Runnable {
+        override fun run() {
+            if (SpeechAnnouncer.isCallRinging(applicationContext)) {
+                handler.postDelayed(this, 1_000L)
+            } else {
+                stopSelf()
+            }
+        }
+    }
+
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val message = intent?.getStringExtra(EXTRA_MESSAGE)
         if (!message.isNullOrBlank()) {
             SpeechAnnouncer.announceIncomingCall(applicationContext, message)
         }
-        handler.postDelayed({ stopSelf(startId) }, 15_000L)
+        handler.removeCallbacks(callStateMonitor)
+        handler.post(callStateMonitor)
         return START_NOT_STICKY
+    }
+
+    override fun onDestroy() {
+        handler.removeCallbacksAndMessages(null)
+        super.onDestroy()
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
