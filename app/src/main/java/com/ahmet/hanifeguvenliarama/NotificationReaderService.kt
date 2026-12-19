@@ -110,6 +110,7 @@ class NotificationReaderService : NotificationListenerService() {
     companion object {
         @Volatile private var instance: NotificationReaderService? = null
         private val recentKeys = linkedSetOf<String>()
+        @Volatile private var manualReadInProgress = false
         private const val MAX_REMEMBERED_KEYS = 300
 
         private fun markAsRead(key: String): Boolean = synchronized(recentKeys) {
@@ -136,12 +137,20 @@ class NotificationReaderService : NotificationListenerService() {
 
         fun readCurrent(context: Context, onFinished: () -> Unit): Boolean {
             val service = instance ?: return false
+            // Ignore extra taps while this finite read is in progress. They must not
+            // enqueue the same active notifications a second time or replace its callback.
+            synchronized(recentKeys) {
+                if (manualReadInProgress) return true
+                manualReadInProgress = true
+            }
+            val finishOnce = {
+                synchronized(recentKeys) { manualReadInProgress = false }
+                onFinished()
+            }
             val messages = try {
                 service.activeNotifications?.mapNotNull { sbn ->
                     if (service.isIgnoredNotification(sbn)) return@mapNotNull null
-                    // Manual reading is a fresh snapshot on every button press.
-                    // Do not use the automatic-announcement dedupe here: a notification
-                    // that remains visible must be readable again on the next press.
+                    // Read only notifications currently posted in Android's notification system.
                     service.notificationText(context, sbn)
                 }?.distinct().orEmpty()
             } catch (e: Exception) {
@@ -150,12 +159,12 @@ class NotificationReaderService : NotificationListenerService() {
             }
 
             if (messages.isEmpty()) {
-                onFinished()
+                finishOnce()
                 return true
             }
 
-            // This is a finite snapshot: the speech queue drains once, then invokes onFinished.
-            SpeechAnnouncer.enqueueNotifications(context, messages, onFinished)
+            // One tap = one snapshot = one pass; completion fires once after the queue drains.
+            SpeechAnnouncer.enqueueNotifications(context, messages, finishOnce)
             return true
         }
     }
