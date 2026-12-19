@@ -9,7 +9,7 @@ import android.util.Log
 
 /**
  * Reads notification text explicitly made available by Android's notification listener.
- * Access is granted by the phone owner in Android notification-access settings.
+ * Each notification key is announced at most once while it remains active.
  */
 class NotificationReaderService : NotificationListenerService() {
     override fun onListenerConnected() {
@@ -24,12 +24,15 @@ class NotificationReaderService : NotificationListenerService() {
 
     override fun onNotificationPosted(sbn: StatusBarNotification) {
         val text = notificationText(this, sbn) ?: return
-        val key = sbn.key
-        synchronized(recentKeys) {
-            if (!recentKeys.add(key)) return
-            if (recentKeys.size > 200) recentKeys.clear()
-        }
+        if (!markAsRead(sbn.key)) return
         SpeechAnnouncer.enqueueNotifications(this, listOf(text))
+    }
+
+    override fun onNotificationRemoved(sbn: StatusBarNotification) {
+        synchronized(recentKeys) {
+            recentKeys.remove(sbn.key)
+        }
+        super.onNotificationRemoved(sbn)
     }
 
     private fun notificationText(context: Context, sbn: StatusBarNotification): String? {
@@ -63,6 +66,20 @@ class NotificationReaderService : NotificationListenerService() {
     companion object {
         @Volatile private var instance: NotificationReaderService? = null
         private val recentKeys = linkedSetOf<String>()
+        private const val MAX_REMEMBERED_KEYS = 300
+
+        private fun markAsRead(key: String): Boolean = synchronized(recentKeys) {
+            if (!recentKeys.add(key)) return@synchronized false
+            // Keep a bounded history without clearing all keys at once (which caused repeats).
+            while (recentKeys.size > MAX_REMEMBERED_KEYS) {
+                val oldest = recentKeys.iterator()
+                if (oldest.hasNext()) {
+                    val keyToRemove = oldest.next()
+                    oldest.remove()
+                } else break
+            }
+            true
+        }
 
         fun isEnabled(context: Context): Boolean {
             val enabled = android.provider.Settings.Secure.getString(
@@ -77,26 +94,22 @@ class NotificationReaderService : NotificationListenerService() {
             val service = instance ?: return false
             val messages = try {
                 service.activeNotifications?.mapNotNull { sbn ->
-                    val extras = sbn.notification.extras
-                    val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString()?.trim().orEmpty()
-                    val big = extras.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString()?.trim().orEmpty()
-                    val body = if (big.isNotBlank()) big else extras.getCharSequence(Notification.EXTRA_TEXT)?.toString()?.trim().orEmpty()
-                    val appName = try {
-                        val info = context.packageManager.getApplicationInfo(sbn.packageName, 0)
-                        context.packageManager.getApplicationLabel(info).toString()
-                    } catch (_: Exception) { sbn.packageName.substringAfterLast('.') }
-                    if (title.isBlank() && body.isBlank()) null
-                    else if (title.isNotBlank() && body.isNotBlank()) "$appName bildirimi. $title: $body"
-                    else "$appName bildirimi. ${title.ifBlank { body }}"
+                    val text = service.notificationText(context, sbn) ?: return@mapNotNull null
+                    // Mark snapshot notifications as handled before speaking. If Android posts
+                    // an update while this one-shot batch is being read, it won't be queued again.
+                    if (markAsRead(sbn.key)) text else null
                 }?.distinct().orEmpty()
             } catch (e: Exception) {
                 Log.w("HanifeNotifications", "Bildirimler okunamadı", e)
                 emptyList()
             }
+
             if (messages.isEmpty()) {
                 onFinished()
                 return true
             }
+
+            // This is a finite snapshot: the speech queue drains once, then invokes onFinished.
             SpeechAnnouncer.enqueueNotifications(context, messages, onFinished)
             return true
         }
