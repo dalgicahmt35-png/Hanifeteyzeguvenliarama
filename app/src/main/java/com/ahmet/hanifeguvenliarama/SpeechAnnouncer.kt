@@ -67,7 +67,7 @@ object SpeechAnnouncer {
                     }
                 }
                 if (queued != null) speak(queued!!)
-                if (ready) handler.post { speakNextNotification() }
+                if (ready) handler.post { speakNextNotification() } else handler.post { finishNotificationBatch() }
             }
         }
     }
@@ -135,6 +135,20 @@ object SpeechAnnouncer {
             }
             speakNextNotification()
         }
+    }
+
+    private fun finishNotificationBatch() {
+        val callback: (() -> Unit)?
+        synchronized(lock) {
+            notificationQueue.clear()
+            notificationWatchdog?.let { handler.removeCallbacks(it) }
+            notificationWatchdog = null
+            currentNotificationId = null
+            notificationSpeaking = false
+            callback = batchFinished
+            batchFinished = null
+        }
+        callback?.let { handler.post(it) }
     }
 
     private fun speakNextNotification() {
