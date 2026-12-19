@@ -41,7 +41,7 @@ class NotificationReaderService : NotificationListenerService() {
 
     /**
      * Exclude routine Xiaomi Security Center security/cleaning status notifications
-     * from both automatic and manual screen reading.
+     * and notifications explicitly titled Cleaner/Temizleyici from both reading modes.
      */
     private fun isIgnoredNotification(sbn: StatusBarNotification): Boolean {
         if (sbn.packageName == "com.miui.securitycenter") return true
@@ -50,9 +50,21 @@ class NotificationReaderService : NotificationListenerService() {
         val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty()
         val text = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString().orEmpty()
         val bigText = extras.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString().orEmpty()
+        val titleLower = title.lowercase()
         val combined = (title + " " + text + " " + bigText).lowercase()
+        val appName = try {
+            val appInfo = packageManager.getApplicationInfo(sbn.packageName, 0)
+            packageManager.getApplicationLabel(appInfo).toString().lowercase()
+        } catch (_: Exception) {
+            sbn.packageName.substringAfterLast('.').lowercase()
+        }
+
         return combined.contains("güvenlik ve temizlik") ||
-            combined.contains("guvenlik ve temizlik")
+            combined.contains("guvenlik ve temizlik") ||
+            titleLower.contains("temizleyici") ||
+            titleLower.contains("cleaner") ||
+            appName.contains("temizleyici") ||
+            appName.contains("cleaner")
     }
 
     private fun isMessageNotification(sbn: StatusBarNotification): Boolean {
