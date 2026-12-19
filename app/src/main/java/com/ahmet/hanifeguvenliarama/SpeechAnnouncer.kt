@@ -6,21 +6,21 @@ import android.os.Looper
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import android.telephony.TelephonyManager
+import java.util.ArrayDeque
 import java.util.Locale
 
-/**
- * Process-wide TTS engine. Incoming-call announcements are delayed to reduce
- * collisions with the ringtone and are repeated only while the phone is ringing.
- */
 object SpeechAnnouncer {
     private val lock = Any()
     private val handler = Handler(Looper.getMainLooper())
     private val scheduledAnnouncements = mutableListOf<Runnable>()
+    private val notificationQueue = ArrayDeque<String>()
     @Volatile private var engine: TextToSpeech? = null
     @Volatile private var ready = false
     @Volatile private var initializing = false
+    @Volatile private var notificationSpeaking = false
     private var pendingMessage: String? = null
     private var appContext: Context? = null
+    private var batchFinished: (() -> Unit)? = null
 
     fun initialize(context: Context) {
         synchronized(lock) {
@@ -34,13 +34,36 @@ object SpeechAnnouncer {
                     initializing = false
                     if (status == TextToSpeech.SUCCESS && tts != null) {
                         val language = tts.setLanguage(Locale("tr", "TR"))
-                        ready = language != TextToSpeech.LANG_MISSING_DATA &&
-                            language != TextToSpeech.LANG_NOT_SUPPORTED
+                        ready = language != TextToSpeech.LANG_MISSING_DATA && language != TextToSpeech.LANG_NOT_SUPPORTED
                         tts.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                             override fun onStart(utteranceId: String?) { saveStatus("Konuşma başladı") }
-                            override fun onDone(utteranceId: String?) { saveStatus("Konuşma tamamlandı") }
+                            override fun onDone(utteranceId: String?) {
+                                saveStatus("Konuşma tamamlandı")
+                                if (utteranceId?.startsWith("hanife_notification_") == true) {
+                                    handler.post {
+                                        notificationSpeaking = false
+                                        speakNextNotification()
+                                    }
+                                }
+                            }
+                            override fun onStop(utteranceId: String?, interrupted: Boolean) {
+                                if (utteranceId?.startsWith("hanife_notification_") == true) {
+                                    handler.post {
+                                        notificationSpeaking = false
+                                        scheduleNotificationCheck()
+                                    }
+                                }
+                            }
                             @Deprecated("Deprecated in Java")
-                            override fun onError(utteranceId: String?) { saveStatus("Seslendirme hatası") }
+                            override fun onError(utteranceId: String?) {
+                                saveStatus("Seslendirme hatası")
+                                if (utteranceId?.startsWith("hanife_notification_") == true) {
+                                    handler.post {
+                                        notificationSpeaking = false
+                                        speakNextNotification()
+                                    }
+                                }
+                            }
                         })
                         queued = if (ready) pendingMessage else null
                         pendingMessage = null
@@ -51,6 +74,7 @@ object SpeechAnnouncer {
                     }
                 }
                 if (queued != null) speak(queued!!)
+                if (ready) handler.post { speakNextNotification() }
             }
         }
     }
@@ -58,12 +82,8 @@ object SpeechAnnouncer {
     fun announceIncomingCall(context: Context, message: String) {
         val app = context.applicationContext
         synchronized(lock) {
-            // Önceki aramadan kalmış tekrarları iptal et.
             scheduledAnnouncements.forEach { handler.removeCallbacks(it) }
             scheduledAnnouncements.clear()
-
-            // İlk anons 3. saniyede; devam eden aramalarda 7 saniyede bir tekrarlanır:
-            // 3, 10, 17, 24... Arama cevaplanır veya biterse döngü durur.
             val startedAt = System.currentTimeMillis()
             val repeatAnnouncement = object : Runnable {
                 override fun run() {
@@ -76,6 +96,7 @@ object SpeechAnnouncer {
                         handler.removeCallbacks(this)
                         scheduledAnnouncements.remove(this)
                         saveStatus("Arama cevaplandı veya sona erdi; tekrar anonslar durduruldu")
+                        speakNextNotification()
                     }
                 }
             }
@@ -90,10 +111,50 @@ object SpeechAnnouncer {
         return try {
             val telephony = context.getSystemService(Context.TELEPHONY_SERVICE) as TelephonyManager
             telephony.callState == TelephonyManager.CALL_STATE_RINGING
-        } catch (_: SecurityException) {
-            false
-        } catch (_: Exception) {
-            false
+        } catch (_: Exception) { false }
+    }
+
+    fun enqueueNotifications(context: Context, messages: List<String>, onFinished: (() -> Unit)? = null) {
+        initialize(context)
+        synchronized(lock) {
+            messages.filter { it.isNotBlank() }.forEach { notificationQueue.addLast(it) }
+            if (onFinished != null) batchFinished = onFinished
+        }
+        handler.post { speakNextNotification() }
+    }
+
+    private fun scheduleNotificationCheck() {
+        handler.postDelayed({ speakNextNotification() }, 1_000L)
+    }
+
+    private fun speakNextNotification() {
+        if (isCallRinging(appContext ?: return)) {
+            scheduleNotificationCheck()
+            return
+        }
+        if (!ready) {
+            initialize(appContext ?: return)
+            scheduleNotificationCheck()
+            return
+        }
+        if (notificationSpeaking) return
+        val next: String?
+        synchronized(lock) {
+            next = if (notificationQueue.isEmpty()) null else notificationQueue.removeFirst()
+            if (next == null) {
+                val callback = batchFinished
+                batchFinished = null
+                callback?.let { handler.post(it) }
+                return
+            }
+            notificationSpeaking = true
+        }
+        saveMessage(next!!)
+        val id = "hanife_notification_${System.currentTimeMillis()}"
+        val result = engine?.speak(next, TextToSpeech.QUEUE_FLUSH, null, id) ?: TextToSpeech.ERROR
+        if (result == TextToSpeech.ERROR) {
+            notificationSpeaking = false
+            scheduleNotificationCheck()
         }
     }
 
@@ -111,14 +172,14 @@ object SpeechAnnouncer {
                         initializing = false
                         if (status == TextToSpeech.SUCCESS && tts != null) {
                             val language = tts.setLanguage(Locale("tr", "TR"))
-                            ready = language != TextToSpeech.LANG_MISSING_DATA &&
-                                language != TextToSpeech.LANG_NOT_SUPPORTED
+                            ready = language != TextToSpeech.LANG_MISSING_DATA && language != TextToSpeech.LANG_NOT_SUPPORTED
                             queued = if (ready) pendingMessage else null
                             pendingMessage = null
                             saveStatus(if (ready) "Türkçe ses hazır" else "Türkçe ses paketi eksik")
                         } else saveStatus("Metin okuma motoru başlatılamadı")
                     }
                     if (queued != null) speak(queued!!)
+                    if (ready) handler.post { speakNextNotification() }
                 }
             }
             shouldSpeak = ready
@@ -144,8 +205,7 @@ object SpeechAnnouncer {
 
     private fun saveMessage(message: String) {
         appContext?.getSharedPreferences("hanife_call_status", Context.MODE_PRIVATE)
-            ?.edit()?.putString("last_message", message)
-            ?.putLong("last_time", System.currentTimeMillis())?.apply()
+            ?.edit()?.putString("last_message", message)?.putLong("last_time", System.currentTimeMillis())?.apply()
     }
 
     private fun saveStatus(status: String) {
@@ -157,7 +217,6 @@ object SpeechAnnouncer {
         val prefs = context.getSharedPreferences("hanife_call_status", Context.MODE_PRIVATE)
         val message = prefs.getString("last_message", null)
         val status = prefs.getString("tts_status", "Henüz arama algılanmadı")
-        return if (message == null) status ?: "Henüz arama algılanmadı"
-        else "${status ?: ""}\nSon duyuru: $message"
+        return if (message == null) status ?: "Henüz arama algılanmadı" else "${status ?: ""}\nSon duyuru: $message"
     }
 }
