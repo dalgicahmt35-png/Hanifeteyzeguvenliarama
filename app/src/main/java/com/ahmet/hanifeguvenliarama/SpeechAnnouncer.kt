@@ -21,6 +21,8 @@ object SpeechAnnouncer {
     private var pendingMessage: String? = null
     private var appContext: Context? = null
     private var batchFinished: (() -> Unit)? = null
+    private var currentNotificationId: String? = null
+    private var notificationWatchdog: Runnable? = null
 
     fun initialize(context: Context) {
         synchronized(lock) {
@@ -45,30 +47,15 @@ object SpeechAnnouncer {
                             override fun onStart(utteranceId: String?) { saveStatus("Konuşma başladı") }
                             override fun onDone(utteranceId: String?) {
                                 saveStatus("Konuşma tamamlandı")
-                                if (utteranceId?.startsWith("hanife_notification_") == true) {
-                                    handler.post {
-                                        notificationSpeaking = false
-                                        speakNextNotification()
-                                    }
-                                }
+                                completeNotificationUtterance(utteranceId)
                             }
                             override fun onStop(utteranceId: String?, interrupted: Boolean) {
-                                if (utteranceId?.startsWith("hanife_notification_") == true) {
-                                    handler.post {
-                                        notificationSpeaking = false
-                                        scheduleNotificationCheck()
-                                    }
-                                }
+                                completeNotificationUtterance(utteranceId)
                             }
                             @Deprecated("Deprecated in Java")
                             override fun onError(utteranceId: String?) {
                                 saveStatus("Seslendirme hatası")
-                                if (utteranceId?.startsWith("hanife_notification_") == true) {
-                                    handler.post {
-                                        notificationSpeaking = false
-                                        speakNextNotification()
-                                    }
-                                }
+                                completeNotificationUtterance(utteranceId)
                             }
                         })
                         queued = if (ready) pendingMessage else null
@@ -123,14 +110,31 @@ object SpeechAnnouncer {
     fun enqueueNotifications(context: Context, messages: List<String>, onFinished: (() -> Unit)? = null) {
         initialize(context)
         synchronized(lock) {
-            messages.filter { it.isNotBlank() }.forEach { notificationQueue.addLast(it) }
-            if (onFinished != null) batchFinished = onFinished
+            // A fresh button press starts a fresh snapshot. Never inherit stale queue state.
+            notificationQueue.clear()
+            notificationQueue.addAll(messages.filter { it.isNotBlank() })
+            batchFinished = onFinished
         }
         handler.post { speakNextNotification() }
     }
 
     private fun scheduleNotificationCheck() {
         handler.postDelayed({ speakNextNotification() }, 1_000L)
+    }
+
+    /** Complete a notification even if Android TTS omits a terminal callback. */
+    private fun completeNotificationUtterance(utteranceId: String?) {
+        if (utteranceId == null || !utteranceId.startsWith("hanife_notification_")) return
+        handler.post {
+            synchronized(lock) {
+                if (currentNotificationId != utteranceId) return@synchronized
+                notificationWatchdog?.let { handler.removeCallbacks(it) }
+                notificationWatchdog = null
+                currentNotificationId = null
+                notificationSpeaking = false
+            }
+            speakNextNotification()
+        }
     }
 
     private fun speakNextNotification() {
@@ -156,12 +160,17 @@ object SpeechAnnouncer {
             notificationSpeaking = true
         }
         saveMessage(next!!)
-        val id = "hanife_notification_${System.currentTimeMillis()}"
-        val result = engine?.speak(next, TextToSpeech.QUEUE_FLUSH, null, id) ?: TextToSpeech.ERROR
-        if (result == TextToSpeech.ERROR) {
-            notificationSpeaking = false
-            scheduleNotificationCheck()
+        val id = "hanife_notification_${System.currentTimeMillis()}_${System.nanoTime()}"
+        synchronized(lock) {
+            currentNotificationId = id
+            // Safety net: if the device TTS engine never sends onDone/onError/onStop,
+            // release the batch so the next tap is not permanently locked out.
+            val watchdog = Runnable { completeNotificationUtterance(id) }
+            notificationWatchdog = watchdog
+            handler.postDelayed(watchdog, (next!!.length * 180L).coerceIn(15_000L, 90_000L))
         }
+        val result = engine?.speak(next, TextToSpeech.QUEUE_FLUSH, null, id) ?: TextToSpeech.ERROR
+        if (result == TextToSpeech.ERROR) completeNotificationUtterance(id)
     }
 
     /** Stops notification narration without cancelling incoming-call announcements. */
@@ -169,6 +178,9 @@ object SpeechAnnouncer {
         synchronized(lock) {
             notificationQueue.clear()
             batchFinished = null
+            notificationWatchdog?.let { handler.removeCallbacks(it) }
+            notificationWatchdog = null
+            currentNotificationId = null
             val context = appContext
             if (notificationSpeaking && context != null && !isCallRinging(context)) {
                 notificationSpeaking = false
