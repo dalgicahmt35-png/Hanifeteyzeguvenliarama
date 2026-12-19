@@ -5,6 +5,7 @@
     <application
         android:name=".HanifeApplication"
         android:allowBackup="false"
+        android:icon="@drawable/ic_launcher_speaker"
         android:label="Hanife Teyze Güvenli Arama"
         android:theme="@android:style/Theme.Material.Light.NoActionBar">
         <activity
