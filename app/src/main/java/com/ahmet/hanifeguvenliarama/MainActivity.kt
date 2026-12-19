@@ -68,8 +68,8 @@ class MainActivity : Activity() {
             setCompoundDrawablesWithIntrinsicBounds(0, R.drawable.ic_speaker_white, 0, 0)
             background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
-                setColor(Color.rgb(220, 45, 55))
-                setStroke(dp(4), Color.rgb(247, 185, 188))
+                setColor(Color.rgb(34, 166, 91))
+                setStroke(dp(4), Color.rgb(178, 231, 198))
             }
             elevation = dp(8).toFloat()
             isClickable = true
@@ -106,17 +106,22 @@ class MainActivity : Activity() {
         }
         heroArea.addView(hint)
 
-        val stopReading = Button(this).apply {
-            text = "Ekranı Anlatmayı Kes"
-            isAllCaps = false
-            textSize = 14f
+        val stopReading = TextView(this).apply {
+            text = "Anlatmayı\\nKes"
+            textSize = 15f
             setTextColor(Color.WHITE)
-            background = rounded(Color.rgb(85, 96, 110), dp(12))
-            elevation = dp(2).toFloat()
-            setPadding(dp(18), 0, dp(18), 0)
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT, dp(48)
-            ).apply {
+            gravity = Gravity.CENTER
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(Color.rgb(210, 45, 55))
+                setStroke(dp(3), Color.rgb(245, 180, 185))
+            }
+            elevation = dp(5).toFloat()
+            isClickable = true
+            isFocusable = true
+            contentDescription = "Anlatmayı Kes. Bildirim seslendirmesini durdur."
+            layoutParams = LinearLayout.LayoutParams(dp(116), dp(116)).apply {
                 gravity = Gravity.CENTER
                 topMargin = dp(14)
             }
