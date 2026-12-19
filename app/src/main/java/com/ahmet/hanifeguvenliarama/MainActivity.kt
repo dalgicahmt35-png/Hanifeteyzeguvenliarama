@@ -84,7 +84,9 @@ class MainActivity : Activity() {
                 val accepted = NotificationReaderService.readCurrent(this@MainActivity) {
                     runOnUiThread {
                         Toast.makeText(this@MainActivity, "Bildirimlerin okunması tamamlandı.", Toast.LENGTH_SHORT).show()
-                        moveTaskToBack(true)
+                        // Close the app's visible task after the one-time read; background
+                        // notification/call services remain governed by Android.
+                        finishAndRemoveTask()
                     }
                 }
                 if (!accepted) {
