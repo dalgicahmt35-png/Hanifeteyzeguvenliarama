@@ -65,20 +65,22 @@ object SpeechAnnouncer {
 
             // İlk anons 3. saniyede; devam eden aramalarda 7 saniyede bir tekrarlanır:
             // 3, 10, 17, 24... Arama cevaplanır veya biterse döngü durur.
-            lateinit var repeatAnnouncement: Runnable
-            repeatAnnouncement = Runnable {
-                if (isStillRinging(app)) {
-                    val elapsedSeconds = ((System.currentTimeMillis() - callAnnouncementStartedAt) / 1_000L)
-                    saveStatus("$elapsedSeconds. saniye arama anonsu")
-                    announce(app, message)
-                    handler.postDelayed(repeatAnnouncement, 7_000L)
-                } else {
-                    handler.removeCallbacks(repeatAnnouncement)
-                    scheduledAnnouncements.remove(repeatAnnouncement)
-                    saveStatus("Arama cevaplandı veya sona erdi; tekrar anonslar durduruldu")
+            val startedAt = System.currentTimeMillis()
+            callAnnouncementStartedAt = startedAt
+            val repeatAnnouncement = object : Runnable {
+                override fun run() {
+                    if (isStillRinging(app)) {
+                        val elapsedSeconds = (System.currentTimeMillis() - startedAt) / 1_000L
+                        saveStatus("$elapsedSeconds. saniye arama anonsu")
+                        announce(app, message)
+                        handler.postDelayed(this, 7_000L)
+                    } else {
+                        handler.removeCallbacks(this)
+                        scheduledAnnouncements.remove(this)
+                        saveStatus("Arama cevaplandı veya sona erdi; tekrar anonslar durduruldu")
+                    }
                 }
             }
-            callAnnouncementStartedAt = System.currentTimeMillis()
             scheduledAnnouncements.add(repeatAnnouncement)
             handler.postDelayed(repeatAnnouncement, 3_000L)
         }
